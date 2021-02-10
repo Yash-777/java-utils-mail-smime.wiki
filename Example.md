@@ -4,46 +4,18 @@
 ```java
 package com.java.mail;
 
-import java.io.BufferedOutputStream;
-import java.io.BufferedReader;
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
-import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileNotFoundException;
-import java.io.FileOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.security.KeyStore;
-import java.security.KeyStoreException;
-import java.security.NoSuchAlgorithmException;
-import java.security.NoSuchProviderException;
-import java.security.PrivateKey;
-import java.security.Security;
-import java.security.UnrecoverableKeyException;
+import java.io.*;
+import java.security.*;
 import java.security.cert.CertificateException;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
 import java.text.DateFormat;
 import java.text.SimpleDateFormat;
-import java.util.ArrayList;
-import java.util.Date;
-import java.util.Enumeration;
-import java.util.Iterator;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Properties;
-import java.util.TimeZone;
+import java.util.*;
 
 import javax.activation.DataHandler;
 import javax.activation.DataSource;
-import javax.mail.Address;
-import javax.mail.BodyPart;
-import javax.mail.Header;
-import javax.mail.MessagingException;
-import javax.mail.Multipart;
-import javax.mail.Session;
+import javax.mail.*;
 import javax.mail.internet.InternetAddress;
 import javax.mail.internet.MimeBodyPart;
 import javax.mail.internet.MimeMessage;
@@ -67,15 +39,9 @@ public class SMIMEMial_Util {
     static String outputMailFile = "C:/Yash/Mail/SendingMessage_<CurrDate>.eml";// .eml .msg .txt
     static String emlReadFile = "C:/Yash/Mail/SendingMessage_20210210_161644.eml";  // .msg, .eml
     
-    
     boolean isSigned, isEncrypted, isStoreMessage;
     public SMIMEMial_Util (boolean isSigned, boolean isEncrypted, boolean isStoreMessage) {
         this.isSigned = isSigned; this.isEncrypted = isEncrypted; this.isStoreMessage = isStoreMessage;
-    }
-    
-    MailParts objParts;
-    public void setMailObj(MailParts obj) {
-        this.objParts = obj;
     }
     
     X509Certificate cert;
@@ -101,6 +67,84 @@ public class SMIMEMial_Util {
     private static String reportDate, timeZone = "CET";;
     private static final String DATEPATTERN_STR = "yyyyMMdd_HHmmss";
     
+    public Properties getPropertiesSFTP(String host, String port, 
+            boolean isSmtpAuth, String userLogin, String userPassword,
+            boolean doSSL, String SSLSOCKETFACTORYClass) {
+        Properties props = new Properties();
+        props.put("mail.smtp.host", host);
+        props.put("mail.smtp.port", port);
+        
+        if (isSmtpAuth) {
+            props.put("mail.smtp.auth", "true");
+            props.put("mail.smtp.user", userLogin);
+            props.put("mail.smtp.password", userPassword);
+        }
+        if (doSSL) {
+            props.put("mail.smtp.socketFactory.class", SSLSOCKETFACTORYClass);
+            props.put("mail.smtp.socketFactory.fallback", "false");
+        }
+        return props;
+    }
+    public static Properties getPropertiesIMAP(String protocol, int port) {
+        Properties props = new Properties();
+        props = System.getProperties();
+        if (protocol.equalsIgnoreCase("IMAP") || protocol.equalsIgnoreCase("IMAPS")) {
+            props.setProperty("mail.imap.partialfetch", "false");
+            
+            if (protocol.equalsIgnoreCase("IMAPS")) {
+                props.setProperty("mail.imap.ssl.enable", "true");
+            } else {
+                props.setProperty("mail.imap.ssl.enable", "false");
+            }
+            
+            // set this session up to use SSL for IMAP connections
+            props.setProperty("mail.imap.socketFactory.class", "javax.net.ssl.SSLSocketFactory");
+            // don't fallback to normal IMAP connections on failure.
+            props.setProperty("mail.imap.socketFactory.fallback", "false");
+            // use the simap port for imap/ssl connections.
+            props.setProperty("mail.imap.socketFactory.port", port + "");
+            
+            props.setProperty("mail.imap.auth.plain.disable", "true");
+            //props.setProperty("mail.imaps.auth.plain.disable", "true");
+        }
+        return props;
+    }
+    
+    Session session_IMAP;
+    
+    public Message[] getMessages(boolean isStoreMessage,
+            String protocol, String server, int port, String userName, String password, String mailBoxFolder, int readCount) throws MessagingException, FileNotFoundException {
+        if (isStoreMessage) {
+            File emlFile = new File(emlReadFile);
+            InputStream source = new FileInputStream(emlFile);
+            
+            Properties props = System.getProperties();
+            Session session_IMAP = Session.getDefaultInstance(props, null);
+            MimeMessage message_IMAP = new MimeMessage(session_IMAP, source);
+            
+            this.session_IMAP = session_IMAP;
+            
+            Message[] messages = new  Message[1];
+            messages[0] = message_IMAP;
+            return messages;
+        } else {
+            Properties props = getPropertiesIMAP(protocol, 993); // System.getProperties();
+            Session session_IMAP = Session.getDefaultInstance(props, null);
+            session_IMAP.setDebug(true);
+            
+            this.session_IMAP = session_IMAP;
+            
+            Store store = session_IMAP.getStore(protocol.toLowerCase());
+            store.connect(server, userName, password);
+            Folder inboxFolder = store.getFolder( mailBoxFolder );
+            inboxFolder.open(Folder.READ_WRITE);
+            Message[] messages = inboxFolder.getMessages();
+            if (store.isConnected()) {
+                System.out.println("*******************imap store connected*****************");
+            }
+            return messages;
+        }
+    }
     public static void main(String[] args) throws Exception {
         SMIMEMial_Util classObj = new SMIMEMial_Util(true, true, true);
         
@@ -111,55 +155,57 @@ public class SMIMEMial_Util {
         SmimeKey mimeKey = new SmimeKey(classObj.recipientPrivateKey, classObj.cert);
         
         // ===== --- SMTP --- =====
-        classObj.mailSendSFTP(mimeKey);
+        String fromAddr = "yashwanth.merugu@domain.com",
+                toAddr = "yashwanth.merugu@domain.com",
+                host = "smtpmail.domain.onmicrosoft.com", portSMTP = "25";
+        
+        Properties props_SMTP = classObj.getPropertiesSFTP(host, portSMTP, false, null, null, false, null);
+        Session session_SMTP = Session.getInstance(props_SMTP);
+        String mailSubject = "Test Mail SMIME";
+        String bodyText = "Sample String Body Content", bodyType = "text/plain; charset=utf-8";
+        List<AttachmentFilesSMTP> sampleAttachementData = classObj.getSampleAttachementData();
+        classObj.mailSendSFTP(mimeKey, fromAddr, toAddr, mailSubject, session_SMTP, sampleAttachementData, bodyText, bodyType);
         
         // ===== --- IMAP --- =====
-        MailParts partsObj = new MailParts();
-        classObj.setMailObj(partsObj);
-        classObj.readMailIMAP(mimeKey);
+        String protocol = "imap", server = "outlook.office365.com", userName = "yashwanth.merugu@domain.com", password = "12345", mailBoxFolder = "Mail Test";
+        int portIMAP = 993, readCount = 2;
         
-        log.info("Obj :"+partsObj);
+        Message[] messages = classObj.getMessages(true, protocol, server, portIMAP, userName, password, mailBoxFolder, readCount);
+        
+        List<MailParts> partsInfo = new ArrayList<MailParts>();
+        
+        for (int i = 0; i < messages.length; i++) {
+            MailParts partsObj = new MailParts();
+            
+            MimeMessage message_IMAP = (MimeMessage) messages[i];
+            log.info("MSG: "+ message_IMAP);
+            MailParts objPartInfo = classObj.readMailIMAP(mimeKey, classObj.session_IMAP, message_IMAP, partsObj);
+            
+            partsInfo.add(objPartInfo);
+            log.info("Obj :"+objPartInfo);
+        }
+        System.out.println("partsInfo: "+partsInfo);
     }
-    public void readMailIMAP(SmimeKey mimeKey) {
+    
+    MailParts objParts;
+    public void setMailObj(MailParts obj) {
+        this.objParts = obj;
+    }
+    public MailParts readMailIMAP(SmimeKey mimeKey, Session session_IMAP, MimeMessage message_IMAP, MailParts partsObj) {
         log.info(" ===== --- IMAP --- ===== ");
         
         try {
-            File emlFile = new File(emlReadFile);
-            InputStream source = new FileInputStream(emlFile);
-            
-            Properties props = System.getProperties();
-            Session session_IMAP = Session.getDefaultInstance(props, null);
-            MimeMessage message_IMAP = new MimeMessage(session_IMAP, source);
-            log.info("MSG: "+ message_IMAP);
+            setMailObj(partsObj);
             
             fillMailDetails(message_IMAP);
             getMailParts(session_IMAP, message_IMAP, mimeKey);
-            
-            log.info("Obj:"+objParts);
         } catch (Exception e) {
             e.printStackTrace();
         }
+        return objParts;
     }
-    public void mailSendSFTP(SmimeKey mimeKey) {
-        log.info(" ===== --- SMTP --- ===== ");
-        
-        try {
-        String fromAddr = "yashwanth.merugu@uniper.energy", toAddr = "yashwanth.merugu@uniper.energy";
-        Properties props_SMTP = new Properties();
-        props_SMTP.put("mail.smtp.host", "smtpmail.uniper.onmicrosoft.com");
-        props_SMTP.put("mail.smtp.port", "25");
-        
-        Session session_SMTP = Session.getInstance(props_SMTP);
-        
-        String mailSubject = "Test Mail SMIME";
-        String bodyText = "Sample String Body Content", bodyType = "text/plain; charset=utf-8";
-        
-        MimeMessage message_SMTP = new MimeMessage(session_SMTP);
-        message_SMTP.setFrom(new InternetAddress(fromAddr));
-        message_SMTP.setRecipient(RecipientType.TO, new InternetAddress(toAddr));
-        message_SMTP.setSubject(mailSubject);
-        message_SMTP.setSentDate(new Date());
-        
+    
+    public List<AttachmentFilesSMTP> getSampleAttachementData() throws IOException {
         List<AttachmentFilesSMTP> attachments = new ArrayList<AttachmentFilesSMTP>();
         
         String fileName = "MailSampleAttachement_"+reportDate+".csv";
@@ -176,6 +222,26 @@ public class SMIMEMial_Util {
             
             attachments.add(att);
         }
+        return attachments;
+    }
+    public void mailSendSFTP(SmimeKey mimeKey, String fromAddr, String toAddr, String mailSubject, Session session_SMTP,
+            List<AttachmentFilesSMTP> attachments, String bodyText, String bodyType) {
+        log.info(" ===== --- SMTP --- ===== ");
+        
+        try {
+        
+        MimeMessage message_SMTP = new MimeMessage(session_SMTP);
+        message_SMTP.setFrom(new InternetAddress(fromAddr));
+        
+        if (toAddr.contains(";")) {
+            String[] split = toAddr.split(";");
+        } else {
+            message_SMTP.setRecipient(RecipientType.TO, new InternetAddress(toAddr));
+        }
+        message_SMTP.setSubject(mailSubject);
+        message_SMTP.setSentDate(new Date());
+        
+        
         
         if (attachments != null && attachments.size() > 0) {
             Multipart multipartContent = new MimeMultipart();
@@ -197,7 +263,6 @@ public class SMIMEMial_Util {
                 MimeBodyPart textBodyPart = new MimeBodyPart();
                 textBodyPart.setContent(bodyText, bodyType);
                 
-                // Add inline image attachments : https://www.codejava.net/java-ee/javamail/embedding-images-into-e-mail-with-javamail
                 multipartContent.addBodyPart(textBodyPart);
             }
             message_SMTP.setContent(multipartContent);
@@ -226,8 +291,6 @@ public class SMIMEMial_Util {
             e.printStackTrace();
         }
     }
-    
-    
     
     public void fillMailDetails(MimeMessage message_IMAP) throws MessagingException {
         Address[] from = message_IMAP.getFrom();
@@ -273,19 +336,7 @@ public class SMIMEMial_Util {
                 getMailParts(session_IMAP, decryptedMessage, mimeKey);
             }
             
-            /*if (smimeState == SmimeState.SIGNED) { // When mail only Signed
-                obj.setSigned(true);
-                boolean validSignature = SmimeUtil.checkSignature(message_IMAP);
-                log.info("Mail Entire Signature Status : "+ validSignature);
-                obj.setSignatureValid(validSignature);
-                
-                MimeBodyPart signedContent = SmimeUtil.getSignedContent(message_IMAP);
-                //fillMultiparts( (MimeMultipart) signedContent);
-                
-            }*/
         }
-            
-        
     }
     public void fillBodyParts(BodyPart bp) throws MessagingException, IOException {
         String contentType = bp.getContentType();
@@ -355,21 +406,10 @@ public class SMIMEMial_Util {
             }
         }
     }
-    /*public void sendMail(Session session, String from, String to, String subject, String content, SmimeKey mimeKey) throws Exception {
-        MimeMessage message = new MimeMessage(session);
-        message.setFrom(new InternetAddress(from));
-        message.setRecipient(RecipientType.TO, new InternetAddress(to));
-        message.setSubject(subject);
-        message.setContent(content, "text/plain; charset=utf-8");
-        MimeMessage encryptedSignedMessage = encryptMessage(session, signMessage(session, message, from, mimeKey), to, mimeKey);
-        Transport.send(encryptedSignedMessage);
-    }*/
     private MimeMessage signMessage(Session session, MimeMessage message, String from, SmimeKey smimeKey) throws Exception {
-        //SmimeKey smimeKey = getSmimeKeyForSender(from);
         return SmimeUtil.sign(session, message, smimeKey);
     }
     private MimeMessage encryptMessage(Session session, MimeMessage message, String to, SmimeKey smimeKey) throws Exception {
-        //X509Certificate certificate = getCertificateForRecipient(to);
         return SmimeUtil.encrypt(session, message, smimeKey.getCertificate());
     }
     public String displayHeadersGetContentType(MimeMessage message) throws MessagingException {
@@ -554,7 +594,7 @@ class MailParts {
 }
 ```
 
-log4j.properties
+> log4j.properties
 
 ```properties
 # Set root logger level to DEBUG and its only appender to A1.
