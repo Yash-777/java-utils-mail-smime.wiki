@@ -1,3 +1,10 @@
+> Installing Certificate in the System
+
+Goto file `Baeldung.p12`. Open with `Crypto Shell Extensions`
+
+![](https://github.com/Yash-777/java-utils-mail-smime/blob/master/wikiImg/SystemInstallCertificate.png)
+
+
 >  Sign & Encrypt S/MIME (Secure/Multipurpose Internet Mail Extensions)
 
 **Message Body Encryption**
