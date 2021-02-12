@@ -6,19 +6,17 @@ package com.java.mail;
 
 import java.io.*;
 import java.security.*;
-import java.text.DateFormat;
-import java.text.SimpleDateFormat;
-import java.util.*;
+import java.text.*;
 
 import javax.activation.DataHandler;
 import javax.activation.DataSource;
 import javax.mail.*;
+import javax.mail.internet.*;
 
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 
 import com.java.mail.common.ByteArrayDataSource;
-import com.sun.mail.smtp.SMTPMessage;
 import com.sun.mail.smtp.SMTPTransport;
 
 import net.markenwerk.utils.mail.smime.SmimeKey;
@@ -28,10 +26,15 @@ import net.markenwerk.utils.mail.smime.SmimeUtil;
 public class SMIMEMial_Util {
     private final static Log log = LogFactory.getLog(SMIMEMial_Util.class);
     
-    public static String security_privatekey = "Baeldung.p12", passwordCert ="password";
-    public static String security_certificate = "Baeldung.cer";
+    // Sign with PrivateKey(Include PrivateKey Public Certificate), Encrypt with Public Key
+    public static String security_privatekey_Sign = "Baeldung.p12", passwordCert_Sign ="password",
+            security_certificate_Encrypt = "Baeldung.cer";
+    
+    public static String security_privatekey_DEcrypt = "Baeldung.p12", passwordCert_Decrypt ="password",
+            security_certificate_VerifySign = "Baeldung.cer";
+    
     static String outputMailFile = "C:/Yash/Mail/SendingMessage_<CurrDate>.eml";// .eml .msg .txt
-    static String emlReadFile = "C:/Yash/Mail/SendingMessage_20210210_161644.eml";  // .msg, .eml
+    static String emlReadFile = "C:/Yash/Mail/SendingMessage_20210212_094108.eml";  // .msg, .eml
     
     
     public boolean isSigned, isEncrypted, isStoreMessage;
@@ -39,22 +42,38 @@ public class SMIMEMial_Util {
         this.isSigned = isSigned; this.isEncrypted = isEncrypted; this.isStoreMessage = isStoreMessage;
     }
     
-    public X509Certificate cert;
+    public X509Certificate cert, recipientPrivateKeyCert;
     public PrivateKey recipientPrivateKey;
     public void setCets(InputStream privateKeyStream, String passwordCert, InputStream certStream) throws Exception {
-        if (isSigned) {
-            if (null == certStream) throw new Exception("Empty Stream for Signing Mail");
+        if (isEncrypted) {
+            if (null == certStream) throw new Exception("Empty Stream for Encrypt Mail");
             
             cert = getX509Certificate(certStream);
         }
         
-        if (isEncrypted) {
+        if (isSigned) {
             if (null == privateKeyStream) {
-                throw new Exception("Empty Stream to Encrypt Mail");
+                throw new Exception("Empty Stream to Signing Mail");
             } else if (passwordCert == null || passwordCert == "") {
-                throw new Exception("Empty password to Read the Private Key to Encrypt Mail");
+                throw new Exception("Empty password to Read the Private Key to Signing Mail");
             }
             recipientPrivateKey = getPrivateCertificate(privateKeyStream, passwordCert);
+        }
+    }
+    public void setCets_IMAP(InputStream privateKeyStream, String passwordCert, InputStream certStream) throws Exception {
+        if (isEncrypted) {
+            if (null == privateKeyStream) {
+                throw new Exception("Empty Stream to Signing Mail");
+            } else if (passwordCert == null || passwordCert == "") {
+                throw new Exception("Empty password to Read the Private Key to Signing Mail");
+            }
+            recipientPrivateKey = getPrivateCertificate(privateKeyStream, passwordCert);
+        }
+        
+        if (isSigned) {
+            if (null == certStream) throw new Exception("Empty Stream for Encrypt Mail");
+            
+            cert = getX509Certificate(certStream);
         }
     }
     
@@ -153,24 +172,29 @@ public class SMIMEMial_Util {
         }
     }
     
-    public void setCertificates(boolean isClassPath, String security_privatekey, String security_certificate) {
+    public void setCertificates(boolean isClassPath, String security_privatekey, String passwordCert, String security_certificate, String protocol) {
         try {
             InputStream privateStream = getCerFileStream(isClassPath, security_privatekey);
             InputStream certStream = getCerFileStream(isClassPath, security_certificate);
         
-            setCets(privateStream, passwordCert, certStream);
+            if (protocol.equalsIgnoreCase("IMAP") || protocol.equalsIgnoreCase("IMAPS")) {
+                setCets_IMAP(privateStream, passwordCert, certStream);
+            } else {
+                setCets(privateStream, passwordCert, certStream);
+            }
+            
         } catch (Exception e) {
             e.printStackTrace();
         }
     }
     
     public static void main(String[] args) throws Exception {
-        
-        SMIMEMial_Util classObj = new SMIMEMial_Util(true, true, true);
-        classObj.setCertificates(true, security_privatekey, security_certificate);
+        boolean isEncrypt = true, isSign = false;
+        SMIMEMial_Util classObj = new SMIMEMial_Util(isSign, isEncrypt, true);
+        classObj.setCertificates(true, security_privatekey_Sign, passwordCert_Sign, security_certificate_Encrypt, "SFTP");
         SmimeKey mimeKey = new SmimeKey(classObj.recipientPrivateKey, classObj.cert);
         
-                // ===== --- SMTP --- =====
+        // ===== --- SMTP --- =====
         String fromAddr = "yashwanth.merugu@domain.com",
                 toAddr = "yashwanth.merugu@domain.com;yashwanth.merugu@domain2.com",
                 host = "smtpmail.domain.onmicrosoft.com", portSMTP = "25";
@@ -183,10 +207,14 @@ public class SMIMEMial_Util {
         classObj.mailSendSFTP(mimeKey, fromAddr, toAddr, mailSubject, session_SMTP, sampleAttachementData, bodyText, bodyType);
         
         // ===== --- IMAP --- =====
+        SMIMEMial_Util classObj_IMAP = new SMIMEMial_Util(isSign, isEncrypt, true);
+        classObj_IMAP.setCertificates(true, security_privatekey_DEcrypt, passwordCert_Decrypt, security_certificate_Encrypt, "IMAP");
+        SmimeKey mimeKey_IMAP = new SmimeKey(classObj_IMAP.recipientPrivateKey, classObj_IMAP.cert);
+        
         String protocol = "imap", server = "outlook.office365.com", userName = "yashwanth.merugu@domain.com", password = "12345", mailBoxFolder = "Mail Test";
         int portIMAP = 993, readCount = 2;
         
-        Message[] messages = classObj.getMessages(classObj.isStoreMessage, protocol, server, portIMAP, userName, password, mailBoxFolder, readCount);
+        Message[] messages = classObj_IMAP.getMessages(classObj_IMAP.isStoreMessage, protocol, server, portIMAP, userName, password, mailBoxFolder, readCount);
         
         List<MailParts> partsInfo = new ArrayList<MailParts>();
         
@@ -195,7 +223,7 @@ public class SMIMEMial_Util {
             
             MimeMessage message_IMAP = (MimeMessage) messages[i];
             log.info("MSG: "+ message_IMAP);
-            MailParts objPartInfo = classObj.readMailIMAP(mimeKey, classObj.session_IMAP, message_IMAP, partsObj);
+            MailParts objPartInfo = classObj_IMAP.readMailIMAP(mimeKey_IMAP, classObj_IMAP.session_IMAP, message_IMAP, partsObj);
             
             partsInfo.add(objPartInfo);
             log.info("Obj :"+objPartInfo);
@@ -292,7 +320,8 @@ public class SMIMEMial_Util {
         }
         log.info("message_SMTP setContent competed");
         if (isSigned) {
-            MimeMessage signMessage = signMessage(session_SMTP, message_SMTP, fromAddr, mimeKey);
+            SmimeKey mimeKeySign = new SmimeKey(mimeKey.getPrivateKey(), this.recipientPrivateKeyCert);
+            MimeMessage signMessage = signMessage(session_SMTP, message_SMTP, fromAddr, mimeKeySign);
             message_SMTP = signMessage;
         }
         
@@ -364,7 +393,9 @@ public class SMIMEMial_Util {
             
             if ( contentType.contains("enveloped-data") || (smimeState == SmimeState.ENCRYPTED) ) {
                 objParts.setEncrypted(true);
-                MimeMessage decryptedMessage = SmimeUtil.decrypt(session_IMAP, message_IMAP, mimeKey);
+                
+                SmimeKey mimeKeyDecrypt = new SmimeKey(mimeKey.getPrivateKey(), this.recipientPrivateKeyCert);
+                MimeMessage decryptedMessage = SmimeUtil.decrypt(session_IMAP, message_IMAP, mimeKeyDecrypt);
                 log.info("decryptedMessage:"+decryptedMessage);
                 
                 getMailParts(session_IMAP, decryptedMessage, mimeKey);
@@ -489,7 +520,8 @@ public class SMIMEMial_Util {
                 log.info("Certificate Alias: "+ alias);
             }
             recipientPrivateKey = (PrivateKey) ks.getKey(alias, passwordCert.toCharArray());
-            // X509Certificate cert = (X509Certificate) ks.getCertificate(alias);
+                X509Certificate recipientCert = (X509Certificate) ks.getCertificate(alias);
+                this.recipientPrivateKeyCert = recipientCert;
             return recipientPrivateKey;
         } catch (KeyStoreException e) {
             log.error(e, e);
@@ -565,78 +597,6 @@ class AttachmentFilesSMTP {
     }
     public void setOutStream(ByteArrayOutputStream outStream) {
         this.outStream = outStream;
-    }
-}
-class MailParts {
-    
-    private LinkedHashMap<String, InputStream> parts = new LinkedHashMap<String, InputStream>();
-    public void addPart(String attachmentName, InputStream attachmentDataStream) {
-        parts.put(attachmentName, attachmentDataStream);
-    }
-    
-    private String form, to, subject, bodyContent, mimeMultipartCount = "";
-    private boolean isSigned, isEncrypted, isSignatureValid, isMimeMultipart;
-    @Override
-    public String toString() {
-        return "MailParts [parts=" + parts + ", form=" + form + ", to=" + to + ", subject=" + subject + ", bodyContent="
-                + bodyContent + ", mimeMultipartCount=" + mimeMultipartCount + ", isSigned=" + isSigned
-                + ", isEncrypted=" + isEncrypted + ", isSignatureValid=" + isSignatureValid + ", isMimeMultipart="
-                + isMimeMultipart + "]";
-    }
-    
-    public String getForm() {
-        return form;
-    }
-    public void setForm(String form) {
-        this.form = form;
-    }
-    public String getTo() {
-        return to;
-    }
-    public void setTo(String to) {
-        this.to = to;
-    }
-    public String getSubject() {
-        return subject;
-    }
-    public void setSubject(String subject) {
-        this.subject = subject;
-    }
-    public String getBodyContent() {
-        return bodyContent;
-    }
-    public void setBodyContent(String bodyContent) {
-        this.bodyContent = bodyContent;
-    }
-    public String getMimeMultipartCount() {
-        return mimeMultipartCount;
-    }
-    public void appendMimeMultipartCount(String mimeMultipartCount) {
-        this.mimeMultipartCount += mimeMultipartCount;
-    }
-    public boolean isSigned() {
-        return isSigned;
-    }
-    public void setSigned(boolean isSigned) {
-        this.isSigned = isSigned;
-    }
-    public boolean isEncrypted() {
-        return isEncrypted;
-    }
-    public void setEncrypted(boolean isEncrypted) {
-        this.isEncrypted = isEncrypted;
-    }
-    public boolean isSignatureValid() {
-        return isSignatureValid;
-    }
-    public void setSignatureValid(boolean isSignatureValid) {
-        this.isSignatureValid = isSignatureValid;
-    }
-    public boolean isMimeMultipart() {
-        return isMimeMultipart;
-    }
-    public void setMimeMultipart(boolean isMimeMultipart) {
-        this.isMimeMultipart = isMimeMultipart;
     }
 }
 ```
