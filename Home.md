@@ -1,5 +1,11 @@
-> [OutlookMessageParser.java](https://github.com/bbottema/outlook-message-parser/blob/master/src/main/java/org/simplejavamail/outlookmessageparser/OutlookMessageParser.java)
+ * [OutlookMessageParser.java](https://github.com/bbottema/outlook-message-parser/blob/master/src/main/java/org/simplejavamail/outlookmessageparser/OutlookMessageParser.java)
+ * [Encrypt data with Asymmetric Public key ECGOST3410-201](https://github.com/bcgit/bc-java/issues/341)
+ * [How to Install E-mail Signing Certificates on Outlook](https://www.thesslstore.com/knowledgebase/email-signing-support/install-e-mail-signing-certificates-outlook/)
+ * [ipsi/decryption](https://github.com/ipsi/decryption/blob/master/src/main/java/com/example/Decrypt.java)
+ * [SendSignedAndEncryptedMail.java](https://github.com/bcgit/bc-java/blob/master/mail/src/main/java/org/bouncycastle/mail/smime/examples/SendSignedAndEncryptedMail.java)
+ * [How to use BouncyCastle lightwigth API to generate cms enveloped data](https://stackoverflow.com/questions/38686704/how-to-use-bouncycastle-lightwigth-api-to-generate-cms-enveloped-data)
 
+-----
 
 > Installing Certificate in the System
 
